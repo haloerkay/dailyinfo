@@ -2,7 +2,7 @@ const sources=[
 [2,'OpenAI','https://openai.com/news/rss.xml'],
 [2,'Google AI','https://blog.google/technology/ai/rss/'],
 [3,'联合国新闻','https://news.un.org/feed/subscribe/zh/news/all/rss.xml'],
-[4,'中国政府网','https://www.gov.cn/rss/zhengce.xml'],
+[4,'中国政府网','https://www.gov.cn/zhengce/zuixin/ZUIXINZHENGCE.json'],
 [5,'美联储','https://www.federalreserve.gov/feeds/press_all.xml'],
 [6,'CoinDesk','https://www.coindesk.com/arc/outboundfeeds/rss/'],
 [8,'arXiv','https://rss.arxiv.org/rss/cs.AI'],
@@ -29,7 +29,14 @@ export function parse(xml,[k,name]){
 }
 export async function collect(){
  let now=Date.now(),status={},market=[],repos=[]
- let jobs=sources.map(async s=>{let a=parse(await (await get(s[2])).text(),s);status[s[1]]=a.length?'已获取':'近一周无可用条目';return a})
+ let jobs=sources.map(async s=>{
+ const res=await get(s[2])
+ if(s[0]===4){
+ const rows=(await res.json()).slice(0,10).map(r=>({k:4,name:s[1],link:r.URL,title:r.TITLE,at:Date.parse(r.DOCRELPUBTIME+'T00:00:00+08:00')})).filter(a=>a.at&&a.at<=now&&a.link.startsWith('https://www.gov.cn/'))
+ status[s[1]]=rows.length?'截至 '+new Date(rows[0].at+28800000).toISOString().slice(0,10):'暂无条目'
+ return rows
+ }
+ let a=parse(await res.text(),s);status[s[1]]=a.length?'已获取':'近一周无可用条目';return a})
  jobs.push((async()=>{
  let json=await(await get('https://api.github.com/search/repositories?q=created:>'+new Date(now-7*86400000).toISOString().slice(0,10)+'&sort=stars&order=desc&per_page=10')).json()
  repos=json.items.map(r=>({repo:r.full_name,count:r.stargazers_count,lang:r.language,link:r.html_url,license:r.license?.spdx_id,update:r.pushed_at}))
@@ -45,7 +52,7 @@ export async function collect(){
  const all=blocks.flatMap((r,i)=>{if(r.status==='fulfilled')return r.value;status[sources[i]?.[1]||['GitHub','OKX'][i-sources.length]]='获取失败';return []})
  const seen=new Set(),topics=new Set()
  let articles=all.sort((a,b)=>b.at-a.at).filter(a=>{let key=a.title.toLowerCase().replace(/\s/g,'');if(seen.has(key))return false;seen.add(key);return true})
- for(const a of articles){a.priority=(!topics.has(a.k)?50:0)+(/政策|条例|决议|重大|紧急|release|launch|rates|inflation|agent|retrieval/i.test(a.title)?12:0)+Math.max(0,24-(now-a.at)/3600000);topics.add(a.k)}
+ for(const a of articles){a.priority=(now-a.at>7*86400000?-100:!topics.has(a.k)?50:0)+(/政策|条例|决议|重大|紧急|release|launch|rates|inflation|agent|retrieval/i.test(a.title)?12:0)+Math.max(0,24-(now-a.at)/3600000);topics.add(a.k)}
  return {now,articles:articles.sort((a,b)=>b.priority-a.priority),status,market,repos}
 }
 export default {async fetch(req,env,ctx){
