@@ -1,0 +1,31 @@
+name: DailyInfo
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: dailyinfo-sync
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node build.mjs
+      - run: node sync.mjs
+        env:
+          GH_READ: ${{ github.token }}
+          GEMINI_ENABLED: ${{ vars.GEMINI_ENABLED }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/latest.json data/stars.json data/archive.json
+          git diff --cached --quiet || (git commit -m "Refresh DailyInfo editions" && git push)
+
